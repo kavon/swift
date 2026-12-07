@@ -4075,28 +4075,12 @@ RValue SILGenFunction::emitRValueForNonMemberVarDecl(SILLocation loc,
           B.createMarkUnresolvedNonCopyableValueInst(loc, accessAddr, kind);
     }
 
-    auto propagateRValuePastAccess = [&](RValue &&rvalue) {
-      // Check if a new begin_access was emitted and returned as the
-      // RValue. This means that the load did not actually load. If so, then
-      // fix the rvalue to begin_access operand. The end_access cleanup
-      // doesn't change. FIXME: this can't happen with sil-opaque-values.
-      if (accessAddr != destAddr && rvalue.isComplete()
-          && rvalue.isPlusZero(*this) && !isa<TupleType>(rvalue.getType())) {
-        auto mv = std::move(rvalue).getScalarValue();
-        if (mv.getValue() == accessAddr)
-          mv = std::move(mv).transform(
-              cast<BeginAccessInst>(accessAddr)->getOperand());
-        return RValue(*this, loc, formalRValueType, mv);
-      }
-      return std::move(rvalue);
-    };
     // If we have self, see if we are in an 'init' delegation sequence. If so,
     // call out to the special delegation init routine. Otherwise, use the
     // normal RValue emission logic.
     if (var->isSelfParameter() && SelfInitDelegationState != NormalSelf) {
-      auto rvalue =
-        emitRValueForSelfInDelegationInit(loc, formalRValueType, accessAddr, C);
-      return propagateRValuePastAccess(std::move(rvalue));
+      return emitRValueForSelfInDelegationInit(loc, formalRValueType,
+                                               accessAddr, C);
     }
 
     // Avoid computing an abstraction pattern for local variables.
@@ -4104,22 +4088,19 @@ RValue SILGenFunction::emitRValueForNonMemberVarDecl(SILLocation loc,
     // it avoids problems where locals don't always have interface types.
     if (var->getDeclContext()->isLocalContext()) {
       auto &rvalueTL = getTypeLowering(formalRValueType);
-      auto rvalue = RValue(*this, loc, formalRValueType,
-                           emitLoad(loc, accessAddr, rvalueTL,
-                                    C, shouldTake, guaranteedValid));
-
-      return propagateRValuePastAccess(std::move(rvalue));
+      return RValue(*this, loc, formalRValueType,
+                    emitLoad(loc, accessAddr, rvalueTL,
+                             C, shouldTake, guaranteedValid));
     }
 
     // Otherwise, do the full thing where we potentially bridge and
     // reabstract the declaration.
     auto origFormalType = SGM.Types.getAbstractionPattern(var);
-    auto rvalue = RValue(*this, loc, formalRValueType,
-                         emitLoad(loc, accessAddr, origFormalType,
-                                  formalRValueType,
-                                  getTypeLowering(formalRValueType),
-                                  C, shouldTake, guaranteedValid));
-    return propagateRValuePastAccess(std::move(rvalue));
+    return RValue(*this, loc, formalRValueType,
+                  emitLoad(loc, accessAddr, origFormalType,
+                           formalRValueType,
+                           getTypeLowering(formalRValueType),
+                           C, shouldTake, guaranteedValid));
   }
 
   // For local decls, use the address we allocated or the value if we have it.

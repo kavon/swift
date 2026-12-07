@@ -838,8 +838,8 @@ bool RValue::isPlusOneOrTrivial(SILGenFunction &SGF) const & {
 }
 
 bool RValue::isPlusZero(SILGenFunction &SGF) const & {
-  return llvm::none_of(values,
-                       [](ManagedValue mv) -> bool { return mv.isPlusZero(); });
+  return llvm::all_of(values,
+                      [](ManagedValue mv) -> bool { return mv.isPlusZero(); });
 }
 
 const TypeLowering &RValue::getTypeLowering(SILGenFunction &SGF) const & {
